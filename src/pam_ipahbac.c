@@ -360,6 +360,12 @@ int ipa_check_hbac(char* ldapservers, const char* base, const char* binduser, co
 	}
 #endif
 
+	// if( ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_CERT, LDAP_OPT_X_TLS_DEMAND) != LDAP_OPT_SUCCESS ) {
+	if( ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_CERT, secure_ldap?LDAP_OPT_X_TLS_HARD:LDAP_OPT_X_TLS_MAY) != LDAP_OPT_SUCCESS ) {
+		syslog(LOG_ERR, "PAM_IPAHBAC: Error setting TLS to %s mode\n", secure_ldap?"secure":"insecure");
+		return 0;
+	}
+
 	if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &ldap_version)\n");
 	if( ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &ldap_version) != LDAP_OPT_SUCCESS ) {
 		syslog(LOG_ERR, "PAM_IPAHBAC: Error setting LDAPv3\n");
@@ -672,6 +678,10 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: OPTIONS: i = %d / value = %s\n", i, options[i]);
 		if ( (strlen(options[i])>=2) && options[i][0] == '-') {
 			switch(options[i][1]) {
+			case 'i':
+				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: WARNING insecure ldap connections allowed\n");
+				secure_ldap=0;
+				break;
 			case 'd':
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: debug enabled\n");
 				debug=1;
@@ -791,9 +801,13 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 		}
 	}
 #else
-	while( (opt = getopt(argc, (char * const*)argv, "d:k:K:U:u:p:P:b:l:x:D:") ) != -1 ) {
+	while( (opt = getopt(argc, (char * const*)argv, "id:k:K:U:u:P:b:l:x:D:") ) != -1 ) {
 		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: while cycle for opt %c\n", opt);
 		switch(opt) {
+			case 'i':
+				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: WARNING insecure ldap connections allowed\n");
+				secure_ldap=0;
+				break;
 			case 'd':
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: debug enabled\n");
 				debug=1;
