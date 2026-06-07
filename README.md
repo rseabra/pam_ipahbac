@@ -34,15 +34,19 @@ You can check sample.pam included for more details about configuring the module,
 Options
 -------
 * blameGetOpt is only needed in GNU/Linux and AIX as getopt is expecting argv[0] to be the command. Not needed in Solaris, it works differently there. (Why use getopt?... well... why have the trouble of parsing options myself?)
+* `-i` allows accepting invalid LDAP certificates, and should only be used as an emergency (eg mismanagement) or debugging. DO NOT USE IN PRODUCTION AS IT ALLOWS MAN-IN-THE-MIDDLE ATTACKS
 * `-d level` is optional, the debug level (use a value greater than zero, although currently only has one debug level)
 * `-D domain` is optional, and used to create the FQDN if the hostname is the short version (eg, a.b.c).
 * `-b BASE` is mandatory, the IPA domain base (eg dc=a,dc=b,dc=c)
 * `-u USER` **or** `-U USER` is mandatory, the first form derives to an IPA **sysaccount** while the second one to a normal user, thus only the uid value is needed, the rest is derived from the base
-* `-p PASS` or `-P path` is mandatory, as you'll need the sysaccount's password. The second form reads the whole first line of bytes as the password, including newline if present
+* `-P path` is mandatory, as you'll need the sysaccount's password. Reads the whole first line of bytes as the password, including newline if present
 * `-l LDAPSERVERS` is mandatory, and comprised of a comma separated list of LDAP servers. Use URI's in GNU/Linux and AIX, **host:port in Solaris**. TLS is **expected and required**.
 * `-k path` is mandatory in **Solaris and AIX**; it's the path to the NSSDB that OpenLDAP (or gskit with IDSLDAP in AIX) is using.
 * `-K path` is optional in **AIX** (if you use password stash with the keydb) and not really needed in Solaris; it's the path to a file containing only (no new line) the password to open the gskit kdb
 * `-x path` is an optional file with a line separated list of users who will be immediately accepted (useful for root and functional accounts).
+
+The following options have been removed:
+* `-p PASS` as it may allow the password to be on a world readable file
 
 **Note**: since I was meeting instability processing the options with AIX's getopt, I had to move them into a file.
 
