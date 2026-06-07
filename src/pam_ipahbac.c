@@ -85,39 +85,43 @@ int dangerous_str(char* str) {
 #endif
 
 
-int secure_open_file(const char *filepath) {
+FILE* secure_open_file(const char *filepath) {
 	struct stat sb;
-	int fd;
+	FILE* the_file = NULL;
+	int fd = -1;
 
-	fd = open(filepath, O_RDONLY | O_NOFOLLOW);
-	if (fd < 0) {
-		syslog(LOG_ERR, "PAM_IPAHBAC: Failed to open %s, or it is a symlink.", filepath);
-		return -1;
+	the_file = fopen(filepath, "r");
+	if (!the_file) {
+		syslog(LOG_ERR, "PAM_IPAHBAC: Failed to open %s: %s", filepath, strerror(errno));
+		return NULL;
 	}
+
+	fd = fileno(the_file);
+
 	if (fstat(fd, &st) < 0) {
 		syslog(LOG_ERR, "PAM_IPAHBAC: Failed to read file attributes for %s.", filepath);
-		close(fd);
+		fclose(the_file);
 		return -1;
 	}
 	if (!S_ISREG(st.st_mode)) {
 		syslog(LOG_ERR, "PAM_IPAHBAC: %s is not a regular file.", filepath);
-		close(fd);
+		fclose(the_file);
 		return -1;
 	}
 	if (st.st_uid != 0) {
 		syslog(LOG_ERR, "PAM_IPAHBAC: %s is not owned by root.", filepath);
-		close(fd);
+		fclose(the_file);
 		return -1;
 	}
 
 	// if (st.st_mode & (S_IRWXG | S_IRWXO)) {
 	if (st.st_mode & S_IRWXO) {
 		syslog(LOG_ERR, "PAM_IPAHBAC: Insecure permissions. Others access is enabledfor %s.", filepath);
-		close(fd);
+		fclose(the_file);
 		return -1;
 	}
 
-	return fd;
+	return the_file;
 }
 
 int hbac_check_memberservice(LDAP* ld, const char* base, LDAPMessage* entry, char* attr, const char* name) {
@@ -511,9 +515,9 @@ int check_exceptions(const char* exceptions_file, const char* username) {
 	int len;
 	FILE* file=NULL;
 	char line[LEN];
-	file = fopen(exceptions_file, "r");
+	file = secure_open_file(exceptions_file);
 	if(!file) {
-		syslog(LOG_ERR, "PAM_IPAHBAC: Error opening %s: %s\n", exceptions_file, strerror(errno));
+		syslog(LOG_ERR, "PAM_IPAHBAC: Error opening %s.\n", exceptions_file);
 		return 0;
 	}
 
@@ -591,9 +595,9 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 	if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: checking if %s is a local user\n", username);
 	// allow if it's a local user
 	// reusing FILE* variable
-	optionsfile=fopen("/etc/passwd", "r");
+	optionsfile=secure_open_file("/etc/passwd");
 	if(!optionsfile) {
-		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening /etc/passwd: %s\n", strerror(errno));
+		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening /etc/passwd\n");
 		return PAM_PERM_DENIED;
 	}
 
@@ -632,9 +636,9 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 	optind=0;
 
 #if defined(AIX_BUILD)
-	optionsfile=fopen(argv[0], "r");
+	optionsfile=secure_open_file(argv[0]);
 	if(!optionsfile) {
-		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening options from %s: %s\n", argv[0], strerror(errno));
+		if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening options from %\n", argv[0]);
 		return PAM_PERM_DENIED;
 	}
 
@@ -689,7 +693,7 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: parsing bind password file\n");
 				if(dangerous_str(options[i]+2)) return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
 				bindpwfile=secure_open_file(options[i]+2);
-				if(bindpwfile < 0) {
+				if(!bindpwfile) {
 					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening bindpw from %s: %s\n", options[i]+2, strerror(errno));
 					return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
 				}
@@ -747,9 +751,9 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 			case 'K':
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: parsing keydb password file\n");
 				if(dangerous_str(options[i]+2)) return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
-				keydbfile=fopen(options[i]+2, "r");
+				keydbfile=secure_open_file(options[i]+2);
 				if(!keydbfile) {
-					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error reading keydb pass from %s: %s\n", options[i]+2, strerror(errno));
+					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error reading keydb pass from %s\n", options[i]+2);
 					return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
 				}
 				keydbpw=malloc(LEN);
@@ -807,23 +811,12 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: bind user: %s\n", binduser);
 				gotuser=1;
 				break;
-			case 'p':
-				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: parsing bind password\n");
-				if(dangerous_str(optarg)) return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
-				bindpw=strndup(optarg, LEN-1);
-				if(!bindpw) {
-					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error reading bindpw %s: %s\n", optarg, strerror(errno));
-					return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
-				}
-				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: got a bind password\n");
-				gotpass=1;
-				break;
 			case 'P':
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: parsing bind password file\n");
 				if(dangerous_str(optarg)) return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
-				bindpwfile=fopen(optarg, "r");
+				bindpwfile=secure_open_file(optarg);
 				if(!bindpwfile) {
-					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening bindpw from %s: %s\n", optarg, strerror(errno));
+					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error opening bindpw from %s\n", optarg);
 					return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
 				}
 				bindpw=malloc(LEN);
@@ -882,7 +875,7 @@ PAM_EXTERN int pam_sm_acct_mgmt( pam_handle_t *pamh, int flags, int argc, const 
 			case 'K':
 				if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: parsing keydb password file\n");
 				if(dangerous_str(optarg)) return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
-				keydbfile=fopen(optarg, "r");
+				keydbfile=secure_open_file(optarg);
 				if(!keydbfile) {
 					if (debug) syslog(LOG_DEBUG, "PAM_IPAHBAC: Error reading keydb pass from %s: %s\n", optarg, strerror(errno));
 					return free_and_return(PAM_PERM_DENIED, binduser, bindpw, fqdn, domain, base, ldapservers, keydb);
